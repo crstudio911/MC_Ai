@@ -408,9 +408,37 @@ function renderDetail() {
   }
 }
 
+let extrasPlatform = null;
+
+function splitList(val) {
+  return String(val || "").split(/[\n,|،;]+/).map(x => x.trim()).filter(Boolean);
+}
+
+function platformData(v, platform) {
+  if (platform === "mobile") {
+    return {
+      ext: String(v.mob_ex || "").trim(),
+      vid: String(v.mob_vid || "").trim(),
+      browsersAnd: splitList(v.bros_and),
+      browsersIos: splitList(v.bros_ph),
+      browsersAny: splitList(v.bros)
+    };
+  }
+  return {
+    ext: String(v.EX_url || "").trim(),
+    vid: String(v.vid_url || "").trim(),
+    browsersAnd: [], browsersIos: [], browsersAny: []
+  };
+}
+
+function platformHasContent(v, platform) {
+  const d = platformData(v, platform);
+  return !!(d.ext || d.vid || d.browsersAnd.length || d.browsersIos.length || d.browsersAny.length);
+}
+
 function hasExtras(product, variantIndex) {
   const v = product.variants[variantIndex];
-  return !!(v.EX_url || v.vid_url);
+  return platformHasContent(v, "desktop") || platformHasContent(v, "mobile");
 }
 
 function renderExtras() {
@@ -418,32 +446,111 @@ function renderExtras() {
   container.innerHTML = "";
   const variant = currentProduct.variants[currentVariantIndex];
 
-  if (variant.EX_url) {
+  const hasDesktop = platformHasContent(variant, "desktop");
+  const hasMobile = platformHasContent(variant, "mobile");
+
+  if (!hasDesktop && !hasMobile) {
+    container.innerHTML = `<div class="extras-empty"><i class="fa-solid fa-circle-info"></i> مفيش إضافات أو فيديو لهذه الباقة</div>`;
+    return;
+  }
+
+  // اختيار المنصة الافتراضية
+  const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  if (!(extrasPlatform === "desktop" && hasDesktop) && !(extrasPlatform === "mobile" && hasMobile)) {
+    if (hasDesktop && hasMobile) extrasPlatform = isMobileDevice ? "mobile" : "desktop";
+    else extrasPlatform = hasMobile ? "mobile" : "desktop";
+  }
+
+  // تبويب سطح المكتب / الهاتف (يظهر فقط لو الاتنين موجودين)
+  if (hasDesktop && hasMobile) {
+    const switcher = document.createElement("div");
+    switcher.className = "platform-switch";
+    switcher.setAttribute("role", "tablist");
+    switcher.innerHTML = `
+      <button type="button" class="platform-tab ${extrasPlatform === "desktop" ? "active" : ""}" data-platform="desktop" role="tab"><i class="fa-solid fa-desktop"></i> سطح المكتب</button>
+      <button type="button" class="platform-tab ${extrasPlatform === "mobile" ? "active" : ""}" data-platform="mobile" role="tab"><i class="fa-solid fa-mobile-screen-button"></i> الهاتف</button>
+    `;
+    switcher.querySelectorAll(".platform-tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        if (extrasPlatform === btn.dataset.platform) return;
+        extrasPlatform = btn.dataset.platform;
+        renderExtras();
+      });
+    });
+    container.appendChild(switcher);
+  }
+
+  const d = platformData(variant, extrasPlatform);
+  const isMobile = extrasPlatform === "mobile";
+
+  if (d.ext) {
     const downloadBlock = document.createElement("div");
     downloadBlock.className = "extras-block";
     downloadBlock.innerHTML = `
       <div class="extras-block-icon"><i class="fa-solid fa-download"></i></div>
       <div class="extras-block-info">
-        <div class="extras-block-label">تحميل الإضافة</div>
+        <div class="extras-block-label">${isMobile ? "تحميل إضافة الهاتف" : "تحميل إضافة سطح المكتب"}</div>
         <div class="extras-block-hint">حمّل الإضافة المطلوبة عشان تقدر تستخدم الباقة</div>
       </div>
-      <a href="${variant.EX_url}" target="_blank" rel="noopener" class="extras-download-btn"><i class="fa-solid fa-arrow-down"></i> تحميل</a>
+      <a href="${d.ext}" target="_blank" rel="noopener" class="extras-download-btn"><i class="fa-solid fa-arrow-down"></i> تحميل</a>
     `;
     container.appendChild(downloadBlock);
   }
 
-  if (variant.vid_url) {
+  // المتصفحات المدعومة على الهاتف
+  if (isMobile) {
+    const groups = [];
+    if (d.browsersAnd.length) groups.push({ icon: "fa-brands fa-android", title: "أندرويد", list: d.browsersAnd, cls: "android" });
+    if (d.browsersIos.length) groups.push({ icon: "fa-brands fa-apple", title: "آيفون", list: d.browsersIos, cls: "ios" });
+    if (!groups.length && d.browsersAny.length) groups.push({ icon: "fa-solid fa-globe", title: "المتصفحات", list: d.browsersAny, cls: "any" });
+    if (groups.length) {
+      const brosBlock = document.createElement("div");
+      brosBlock.className = "extras-block bros-block";
+      brosBlock.innerHTML = `
+        <div class="extras-block-icon"><i class="fa-solid fa-globe"></i></div>
+        <div class="extras-block-info">
+          <div class="extras-block-label">المتصفحات المدعومة</div>
+          <div class="extras-block-hint">المتصفحات اللي تقدر تثبّت عليها الإضافة من الهاتف</div>
+        </div>
+      `;
+      const wrap = document.createElement("div");
+      wrap.className = "bros-groups";
+      groups.forEach(g => {
+        const grp = document.createElement("div");
+        grp.className = "bros-group " + g.cls;
+        const head = document.createElement("div");
+        head.className = "bros-group-head";
+        head.innerHTML = `<i class="${g.icon}"></i> ${g.title}`;
+        const chips = document.createElement("div");
+        chips.className = "bros-chips";
+        g.list.forEach(name => {
+          const chip = document.createElement("span");
+          chip.className = "bros-chip";
+          chip.textContent = name;
+          chips.appendChild(chip);
+        });
+        grp.appendChild(head);
+        grp.appendChild(chips);
+        wrap.appendChild(grp);
+      });
+      brosBlock.appendChild(wrap);
+      container.appendChild(brosBlock);
+    }
+  }
+
+  if (d.vid) {
     const videoBlock = document.createElement("div");
     videoBlock.className = "extras-block extras-video-block";
-    const ytMatch = String(variant.vid_url).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([\w-]{6,})/);
-    if (ytMatch) {
-      videoBlock.innerHTML = `
+    const ytMatch = String(d.vid).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([\w-]{6,})/);
+    const labelHtml = `
         <div class="extras-block-icon"><i class="fa-solid fa-play"></i></div>
         <div class="extras-block-info">
-          <div class="extras-block-label">فيديو الشرح</div>
+          <div class="extras-block-label">${isMobile ? "فيديو شرح الهاتف" : "فيديو الشرح"}</div>
           <div class="extras-block-hint">شاهد الفيديو عشان تعرف طريقة الاستخدام</div>
         </div>
       `;
+    if (ytMatch) {
+      videoBlock.innerHTML = labelHtml;
       const playerWrap = document.createElement("div");
       playerWrap.className = "mc-player";
       const thumb = `https://img.youtube.com/vi/${ytMatch[1]}/hqdefault.jpg`;
@@ -463,19 +570,13 @@ function renderExtras() {
         frame.innerHTML = `<iframe src="https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&rel=0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
       });
     } else {
-      videoBlock.innerHTML = `
-        <div class="extras-block-icon"><i class="fa-solid fa-play"></i></div>
-        <div class="extras-block-info">
-          <div class="extras-block-label">فيديو الشرح</div>
-          <div class="extras-block-hint">شاهد الفيديو عشان تعرف طريقة الاستخدام</div>
-        </div>
-      `;
+      videoBlock.innerHTML = labelHtml;
       const playerWrap = document.createElement("div");
       playerWrap.className = "mc-player";
       playerWrap.innerHTML = `
         <div class="mc-player-video-wrap">
           <video class="mc-player-video" id="mc-custom-video" preload="metadata" playsinline>
-            <source src="${variant.vid_url}" type="video/mp4">
+            <source src="${d.vid}" type="video/mp4">
           </video>
           <button class="mc-player-big-play" id="mc-big-play" aria-label="تشغيل"><i class="fa-solid fa-play"></i></button>
         </div>
@@ -493,10 +594,6 @@ function renderExtras() {
       container.appendChild(videoBlock);
       initCustomPlayer();
     }
-  }
-
-  if (!variant.EX_url && !variant.vid_url) {
-    container.innerHTML = `<div class="extras-empty"><i class="fa-solid fa-circle-info"></i> مفيش إضافات أو فيديو لهذه الباقة</div>`;
   }
 }
 
