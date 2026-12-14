@@ -695,26 +695,47 @@ function validateCodeRemote(input) {
 
 function computeTotal() {
   const base = basePrice();
-  if (!appliedCoupon) return { base, discount: 0, final: base };
-  let discount = 0;
-  if (appliedCoupon.type === "fixed") discount = appliedCoupon.value;
-  else if (appliedCoupon.type === "percent") discount = base * (appliedCoupon.value / 100);
-  const final = Math.max(base - discount, 0);
-  return { base, discount, final };
+  const baseEgp = convertUSDToEGP(base);
+  if (!appliedCoupon) {
+    return { base, baseEgp, discount: 0, discountEgp: 0, final: base, finalEgp: baseEgp, couponKind: "" };
+  }
+  const rawValue = String(appliedCoupon.value == null ? "" : appliedCoupon.value);
+  const value = parseFloat(rawValue.replace(/[^\d.]/g, "")) || 0;
+  // نسبة لو النوع فيه percent / % / نسبة / مئوية، أو لو القيمة نفسها مكتوبة بعلامة %
+  const isPercent = /percent|pct|%|نسب|مئوي/i.test(String(appliedCoupon.type || "")) || rawValue.includes("%");
+  // خصم النسبة: من السعر. خصم المبلغ: بالجنيه المصري مباشرة (مش بالدولار)
+  let discountEgp = isPercent ? baseEgp * (Math.min(value, 100) / 100) : value;
+  discountEgp = Math.round(Math.min(Math.max(discountEgp, 0), baseEgp));
+  const finalEgp = baseEgp - discountEgp;
+  const rate = exchangeRate || 1;
+  return {
+    base,
+    baseEgp,
+    discount: discountEgp / rate,
+    discountEgp,
+    final: finalEgp / rate,
+    finalEgp,
+    couponKind: isPercent ? "percent" : "fixed",
+    couponValue: value
+  };
 }
 
 function renderPayment() {
   const meta = getProductMeta(currentProduct.key);
   const variant = currentVariant();
   const totals = computeTotal();
-  const egpAmount = convertUSDToEGP(totals.final);
+  const egpAmount = totals.finalEgp;
   document.getElementById("order-summary").innerHTML = `
     <div class="order-summary-name">${escapeHtml(meta.title)}</div>
-    <div class="order-summary-plan">${escapeHtml(variant.name)} — <span class="order-summary-usd">${formatUSD(totals.final)}</span></div>
+    <div class="order-summary-plan">${escapeHtml(variant.name)} — <span class="order-summary-usd">${formatUSD(totals.base)}</span></div>
   `;
   const usdLabel = document.getElementById("total-usd-label");
   if (usdLabel) {
-    usdLabel.textContent = `سعر الباقة: ${formatUSD(totals.final)} (سعر الصرف: 1$ = ${exchangeRate.toFixed(2)} ج.م)`;
+    const pctPart = totals.couponKind === "percent" ? ` ${totals.couponValue}%` : "";
+    const discountNote = totals.discountEgp > 0
+      ? ` — خصم${pctPart} (${formatEGP(totals.discountEgp)})`
+      : "";
+    usdLabel.textContent = `سعر الباقة: ${formatUSD(totals.base)}${discountNote} (سعر الصرف: 1$ = ${exchangeRate.toFixed(2)} ج.م)`;
   }
   document.getElementById("total-amount").innerHTML = `<span>${formatEGP(egpAmount)}</span>`;
   renderPayDetail();
@@ -808,9 +829,13 @@ function buildInvoice() {
     basePrice: totals.base,
     couponCode: appliedCoupon ? String(appliedCoupon.code) : "",
     discountAmount: totals.discount,
+    discountEgp: totals.discountEgp,
+    couponKind: totals.couponKind,
+    couponValue: totals.couponValue,
+    baseEgp: totals.baseEgp,
     finalPrice: totals.final,
     rateUsed: exchangeRate,
-    finalEgp: convertUSDToEGP(totals.final),
+    finalEgp: totals.finalEgp,
     backText: variant.back || ""
   };
 }
@@ -828,10 +853,17 @@ function renderInvoice(inv) {
   const table = document.getElementById("invoice-price-table");
   let html = `<div class="invoice-price-line"><span>سعر الباقة (بالدولار)</span><span>${formatUSD(inv.basePrice)}</span></div>`;
   if (inv.couponCode) {
-    html += `<div class="invoice-price-line"><span>كود الخصم (${escapeHtml(inv.couponCode)})</span><span>- ${formatUSD(inv.discountAmount)}</span></div>`;
+    if (inv.discountEgp !== undefined) {
+      const pctTxt = inv.couponKind === "percent" ? ` ${inv.couponValue}%` : "";
+      html += `<div class="invoice-price-line"><span>كود الخصم (${escapeHtml(inv.couponCode)})${pctTxt}</span><span>- ${formatEGP(inv.discountEgp)}</span></div>`;
+    } else {
+      html += `<div class="invoice-price-line"><span>كود الخصم (${escapeHtml(inv.couponCode)})</span><span>- ${formatUSD(inv.discountAmount)}</span></div>`;
+    }
   }
   html += `<div class="invoice-price-line"><span>سعر الصرف المعتمد</span><span>1$ = ${rate.toFixed(2)} ج.م</span></div>`;
-  html += `<div class="invoice-price-line"><span>إجمالي الباقة بالدولار</span><span>${formatUSD(inv.finalPrice)}</span></div>`;
+  if (inv.baseEgp !== undefined) {
+    html += `<div class="invoice-price-line"><span>سعر الباقة بالمصري</span><span>${formatEGP(inv.baseEgp)}</span></div>`;
+  }
   html += `<div class="invoice-price-line total"><span>المبلغ المحول بالمصري</span><strong>${formatEGP(egp)}</strong></div>`;
   table.innerHTML = html;
 }
