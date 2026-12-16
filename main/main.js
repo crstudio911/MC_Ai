@@ -414,18 +414,37 @@ function splitList(val) {
   return String(val || "").split(/[\n,|،;]+/).map(x => x.trim()).filter(Boolean);
 }
 
+// mob_ex للأندرويد و abble_ex للآيفون، ولو abble_ex فاضي الاتنين بيستخدموا mob_ex
+function mobileExtensions(v) {
+  const android = String(v.mob_ex || "").trim();
+  const ios = String(v.abble_ex || "").trim();
+
+  if (!ios || ios === android) {
+    return android ? [{ url: android, label: "تحميل إضافة الهاتف", icon: "fa-solid fa-download" }] : [];
+  }
+
+  const list = [];
+  if (android) list.push({ url: android, label: "تحميل إضافة الأندرويد", icon: "fa-brands fa-android" });
+  list.push({ url: ios, label: "تحميل إضافة الآيفون", icon: "fa-brands fa-apple" });
+
+  // إضافة جهاز العميل تظهر الأول
+  if (/iPhone|iPad|iPod/i.test(navigator.userAgent)) list.reverse();
+  return list;
+}
+
 function platformData(v, platform) {
   if (platform === "mobile") {
     return {
-      ext: String(v.mob_ex || "").trim(),
+      ext: mobileExtensions(v),
       vid: String(v.mob_vid || "").trim(),
       browsersAnd: splitList(v.bros_and),
       browsersIos: splitList(v.bros_ph),
       browsersAny: splitList(v.bros)
     };
   }
+  const desktopUrl = String(v.EX_url || "").trim();
   return {
-    ext: String(v.EX_url || "").trim(),
+    ext: desktopUrl ? [{ url: desktopUrl, label: "تحميل إضافة سطح المكتب", icon: "fa-solid fa-download" }] : [],
     vid: String(v.vid_url || "").trim(),
     browsersAnd: [], browsersIos: [], browsersAny: []
   };
@@ -433,7 +452,7 @@ function platformData(v, platform) {
 
 function platformHasContent(v, platform) {
   const d = platformData(v, platform);
-  return !!(d.ext || d.vid || d.browsersAnd.length || d.browsersIos.length || d.browsersAny.length);
+  return !!(d.ext.length || d.vid || d.browsersAnd.length || d.browsersIos.length || d.browsersAny.length);
 }
 
 function hasExtras(product, variantIndex) {
@@ -483,19 +502,19 @@ function renderExtras() {
   const d = platformData(variant, extrasPlatform);
   const isMobile = extrasPlatform === "mobile";
 
-  if (d.ext) {
+  d.ext.forEach(item => {
     const downloadBlock = document.createElement("div");
     downloadBlock.className = "extras-block";
     downloadBlock.innerHTML = `
-      <div class="extras-block-icon"><i class="fa-solid fa-download"></i></div>
+      <div class="extras-block-icon"><i class="${item.icon}"></i></div>
       <div class="extras-block-info">
-        <div class="extras-block-label">${isMobile ? "تحميل إضافة الهاتف" : "تحميل إضافة سطح المكتب"}</div>
+        <div class="extras-block-label">${item.label}</div>
         <div class="extras-block-hint">حمّل الإضافة المطلوبة عشان تقدر تستخدم الباقة</div>
       </div>
-      <a href="${d.ext}" target="_blank" rel="noopener" class="extras-download-btn"><i class="fa-solid fa-arrow-down"></i> تحميل</a>
+      <a href="${item.url}" target="_blank" rel="noopener" class="extras-download-btn"><i class="fa-solid fa-arrow-down"></i> تحميل</a>
     `;
     container.appendChild(downloadBlock);
-  }
+  });
 
   // المتصفحات المدعومة على الهاتف
   if (isMobile) {
